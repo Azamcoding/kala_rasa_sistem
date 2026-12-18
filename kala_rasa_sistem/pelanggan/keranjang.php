@@ -22,15 +22,22 @@ if (!isset($conn) || !($conn instanceof mysqli)) {
 }
 
 // ================================================
-// 1. CEK LOGIN PELANGGAN
+// 1. CEK LOGIN DAN ROLE PELANGGAN
 // ================================================
 
-$userId = (int)($_SESSION['user_id'] ?? 0);
+$userId = (int) ($_SESSION['user_id'] ?? 0);
 
 if ($userId < 1) {
     header('Location: ../login.php');
     exit;
 }
+
+if (($_SESSION['role'] ?? '') !== 'pelanggan') {
+    header('Location: ../index.php');
+    exit;
+}
+
+$conn->set_charset('utf8mb4');
 
 // ================================================
 // 2. FUNGSI BANTUAN
@@ -38,17 +45,26 @@ if ($userId < 1) {
 
 function cartEscape($value): string
 {
-    return htmlspecialchars((string)$value, ENT_QUOTES, 'UTF-8');
+    return htmlspecialchars(
+        (string) ($value ?? ''),
+        ENT_QUOTES,
+        'UTF-8'
+    );
 }
 
 function cartRupiah($angka): string
 {
-    return 'Rp ' . number_format((float)$angka, 0, ',', '.');
+    return 'Rp ' . number_format(
+        (float) $angka,
+        0,
+        ',',
+        '.'
+    );
 }
 
 function cartImage(array $item): string
 {
-    $gambar = trim((string)($item['gambar'] ?? ''));
+    $gambar = trim((string) ($item['gambar'] ?? ''));
 
     if ($gambar !== '' && preg_match('~^https?://~i', $gambar)) {
         return $gambar;
@@ -83,8 +99,8 @@ $pesan = '';
 $jenisPesan = 'success';
 
 if (isset($_SESSION['cart_flash'])) {
-    $pesan = (string)$_SESSION['cart_flash']['message'];
-    $jenisPesan = (string)$_SESSION['cart_flash']['type'];
+    $pesan = (string) ($_SESSION['cart_flash']['message'] ?? '');
+    $jenisPesan = (string) ($_SESSION['cart_flash']['type'] ?? 'success');
 
     unset($_SESSION['cart_flash']);
 }
@@ -95,11 +111,11 @@ if (isset($_SESSION['cart_flash'])) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
-    $token = (string)($_POST['csrf_token'] ?? '');
+    $token = (string) ($_POST['csrf_token'] ?? '');
 
     if (
         !isset($_SESSION['cart_csrf'])
-        || !hash_equals((string)$_SESSION['cart_csrf'], $token)
+        || !hash_equals((string) $_SESSION['cart_csrf'], $token)
     ) {
         $_SESSION['cart_flash'] = [
             'message' => 'Permintaan tidak valid.',
@@ -110,7 +126,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit;
     }
 
-    $aksi = (string)($_POST['aksi'] ?? '');
+    $aksi = (string) ($_POST['aksi'] ?? '');
     $cartId = filter_input(INPUT_POST, 'cart_id', FILTER_VALIDATE_INT);
 
     try {
@@ -182,11 +198,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $data = $check->get_result()->fetch_assoc();
                 $check->close();
 
-                if (!$data || (int)$data['aktif'] !== 1) {
+                if (!$data || (int) $data['aktif'] !== 1) {
                     throw new RuntimeException('Menu sudah tidak tersedia.');
                 }
 
-                $stok = max(0, (int)$data['stok']);
+                $stok = max(0, (int) $data['stok']);
 
                 if ($jumlah > $stok || $stok <= 0) {
                     throw new RuntimeException(
@@ -279,19 +295,19 @@ while ($row = $result->fetch_assoc()) {
 $stmt->close();
 
 // ================================================
-// 7. HITUNG TOTAL
+// 7. HITUNG TOTAL DAN VALIDASI STOK
 // ================================================
 
 $totalBelanja = 0;
 $totalItem = 0;
-$keranjangValid = true;
+$keranjangValid = !empty($items);
 
 foreach ($items as $item) {
 
-    $jumlah = (int)$item['quantity'];
-    $harga = (float)$item['harga'];
-    $stok = max(0, (int)$item['stok']);
-    $aktif = (int)$item['aktif'] === 1;
+    $jumlah = (int) $item['quantity'];
+    $harga = (float) $item['harga'];
+    $stok = max(0, (int) $item['stok']);
+    $aktif = (int) $item['aktif'] === 1;
 
     $totalItem += $jumlah;
     $totalBelanja += $harga * $jumlah;
@@ -309,7 +325,7 @@ foreach ($items as $item) {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#38251e">
+    <meta name="theme-color" content="#302019">
 
     <title>Keranjang Belanja - KALA RASA</title>
 
@@ -324,13 +340,17 @@ foreach ($items as $item) {
 
     <style>
     :root {
-        --dark: #38251e;
+        --dark: #302019;
         --coffee: #52382c;
-        --cream: #f7f1e8;
-        --white: #fffdf8;
-        --caramel: #c69a6b;
-        --muted: #89786b;
-        --border: #eee3d5;
+        --coffee-light: #72513e;
+        --cream: #f8f5ef;
+        --white: #ffffff;
+        --caramel: #bd9163;
+        --muted: #8b8178;
+        --border: #eee8df;
+        --danger: #b94b43;
+        --success: #34734b;
+        --shadow: 0 8px 30px rgba(48, 32, 25, .055);
     }
 
     * {
@@ -351,20 +371,30 @@ foreach ($items as $item) {
         color: inherit;
     }
 
+    button,
+    input {
+        font: inherit;
+    }
+
+    /* NAVBAR */
     .navbar {
-        height: 76px;
-        padding: 0 7%;
+        width: 100%;
+        min-height: 76px;
+        background: var(--white);
+        border-bottom: 1px solid var(--border);
+        padding: 14px 5%;
         display: flex;
         align-items: center;
         justify-content: space-between;
-        background: var(--white);
-        border-bottom: 1px solid var(--border);
+        gap: 20px;
     }
 
     .brand {
         font-family: 'Playfair Display', serif;
         font-size: 25px;
         font-weight: 700;
+        color: var(--coffee);
+        flex-shrink: 0;
     }
 
     .brand span {
@@ -376,19 +406,32 @@ foreach ($items as $item) {
         color: var(--caramel);
     }
 
+    .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+    }
+
     .back-link {
         font-size: 13px;
         font-weight: 700;
         color: var(--coffee);
+        white-space: nowrap;
+        transition: .2s ease;
+    }
+
+    .back-link:hover {
+        color: var(--caramel);
     }
 
     .container {
-        width: min(1150px, 90%);
-        margin: 50px auto;
+        width: min(1100px, 92%);
+        margin: 42px auto;
     }
 
+    /* HEADER */
     .heading {
-        margin-bottom: 30px;
+        margin-bottom: 28px;
     }
 
     .eyebrow {
@@ -401,15 +444,18 @@ foreach ($items as $item) {
 
     h1 {
         font-family: 'Playfair Display', serif;
-        font-size: clamp(30px, 4vw, 40px);
+        font-size: clamp(28px, 4vw, 36px);
+        color: var(--dark);
     }
 
     .subtitle {
         color: var(--muted);
         font-size: 13px;
         margin-top: 8px;
+        line-height: 1.7;
     }
 
+    /* NOTIFICATION */
     .message {
         padding: 14px 17px;
         border-radius: 10px;
@@ -418,18 +464,21 @@ foreach ($items as $item) {
     }
 
     .message.success {
-        background: #e7f5e9;
-        color: #28633c;
+        background: #edf7ef;
+        color: var(--success);
+        border: 1px solid #d7eadb;
     }
 
     .message.error {
-        background: #fbe9e7;
-        color: #9b342b;
+        background: #fff0ef;
+        color: var(--danger);
+        border: 1px solid #f2d6d3;
     }
 
+    /* MAIN LAYOUT */
     .layout {
         display: grid;
-        grid-template-columns: 1fr 330px;
+        grid-template-columns: minmax(0, 1fr) 320px;
         gap: 24px;
         align-items: start;
     }
@@ -437,9 +486,9 @@ foreach ($items as $item) {
     .panel {
         background: var(--white);
         border: 1px solid var(--border);
-        border-radius: 17px;
+        border-radius: 18px;
+        box-shadow: var(--shadow);
         overflow: hidden;
-        box-shadow: 0 12px 35px rgba(56, 37, 30, .05);
     }
 
     .panel-heading {
@@ -448,34 +497,55 @@ foreach ($items as $item) {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 12px;
     }
 
     .panel-heading h2 {
+        display: flex;
+        align-items: center;
+        gap: 11px;
         font-size: 16px;
+        font-weight: 700;
+    }
+
+    /* ICON KERANJANG KECIL */
+    .cart-heading-icon {
+        width: 30px;
+        height: 30px;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        border-radius: 9px;
+        background: #f4ede4;
+        color: var(--coffee);
+        font-size: 13px;
+        flex-shrink: 0;
     }
 
     .count {
         font-size: 11px;
         color: var(--muted);
+        white-space: nowrap;
     }
 
+    /* ITEM */
     .item {
         display: grid;
-        grid-template-columns: 110px 1fr;
-        gap: 20px;
-        padding: 23px 25px;
+        grid-template-columns: 100px minmax(0, 1fr);
+        gap: 18px;
+        padding: 20px 25px;
         border-bottom: 1px solid var(--border);
     }
 
     .item:last-child {
-        border-bottom: 0;
+        border-bottom: none;
     }
 
     .item-image {
-        width: 110px;
-        height: 110px;
-        border-radius: 12px;
+        width: 100px;
+        height: 100px;
         object-fit: cover;
+        border-radius: 13px;
         background: var(--cream);
     }
 
@@ -492,6 +562,7 @@ foreach ($items as $item) {
         font-family: 'Playfair Display', serif;
         font-size: 19px;
         margin-bottom: 7px;
+        color: var(--dark);
     }
 
     .item-price {
@@ -511,9 +582,10 @@ foreach ($items as $item) {
     }
 
     .stock.danger {
-        color: #b74639;
+        color: var(--danger);
     }
 
+    /* ITEM ACTIONS */
     .actions {
         display: flex;
         justify-content: space-between;
@@ -535,27 +607,48 @@ foreach ($items as $item) {
         border: 1px solid var(--border);
         border-radius: 8px;
         text-align: center;
-        font-family: inherit;
+        outline: none;
+        background: white;
+        color: var(--dark);
+    }
+
+    .quantity-input:focus {
+        border-color: var(--caramel);
     }
 
     .update-button {
         padding: 10px 13px;
-        background: var(--dark);
+        background: var(--coffee);
         color: white;
         border: 0;
         border-radius: 8px;
         font-size: 11px;
         font-weight: 700;
         cursor: pointer;
+        transition: .2s ease;
+    }
+
+    .update-button:hover {
+        background: var(--coffee-light);
     }
 
     .delete-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
         border: 0;
-        background: transparent;
-        color: #b74639;
+        background: #fff0ef;
+        color: var(--danger);
+        padding: 10px 12px;
+        border-radius: 8px;
         font-size: 11px;
         font-weight: 700;
         cursor: pointer;
+        transition: .2s ease;
+    }
+
+    .delete-button:hover {
+        background: #fbe0de;
     }
 
     .detail-link {
@@ -570,10 +663,11 @@ foreach ($items as $item) {
         color: var(--caramel);
     }
 
+    /* SUMMARY */
     .summary {
-        padding: 25px;
+        padding: 24px;
         position: sticky;
-        top: 20px;
+        top: 25px;
     }
 
     .summary h2 {
@@ -585,14 +679,16 @@ foreach ($items as $item) {
     .summary-row {
         display: flex;
         justify-content: space-between;
+        align-items: center;
         gap: 10px;
-        font-size: 12px;
+        margin-bottom: 15px;
+        font-size: 13px;
         color: var(--muted);
-        margin-bottom: 16px;
     }
 
     .summary-row strong {
-        color: var(--coffee);
+        color: var(--dark);
+        font-weight: 600;
     }
 
     .total {
@@ -612,22 +708,29 @@ foreach ($items as $item) {
 
     .total strong {
         color: var(--coffee);
-        font-size: 20px;
+        font-size: 19px;
     }
 
+    /* CHECKOUT */
     .checkout {
         display: flex;
         justify-content: center;
         align-items: center;
         gap: 10px;
         width: 100%;
-        margin-top: 25px;
-        padding: 16px;
-        border-radius: 10px;
-        background: var(--dark);
+        margin-top: 22px;
+        padding: 14px;
+        border-radius: 11px;
+        background: var(--coffee);
         color: white;
         font-size: 12px;
-        font-weight: 800;
+        font-weight: 700;
+        transition: .2s ease;
+    }
+
+    .checkout:hover {
+        background: var(--coffee-light);
+        transform: translateY(-1px);
     }
 
     .checkout.disabled {
@@ -638,28 +741,47 @@ foreach ($items as $item) {
     .continue {
         display: block;
         text-align: center;
-        color: var(--coffee);
-        font-size: 11px;
-        font-weight: 700;
-        margin-top: 18px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 600;
+        margin-top: 16px;
+        transition: .2s ease;
     }
 
+    .continue:hover {
+        color: var(--coffee);
+    }
+
+    /* EMPTY CART */
     .empty {
         background: var(--white);
         border-radius: 18px;
         text-align: center;
-        padding: 75px 20px;
+        padding: 65px 20px;
         border: 1px solid var(--border);
+        box-shadow: var(--shadow);
     }
 
-    .empty i {
-        font-size: 55px;
-        color: var(--caramel);
-        margin-bottom: 20px;
+    .empty-icon {
+        width: 58px;
+        height: 58px;
+        margin: 0 auto 18px;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        border-radius: 17px;
+        background: #f4ede4;
+        color: var(--coffee);
+    }
+
+    .empty-icon i {
+        font-size: 23px;
+        margin: 0;
     }
 
     .empty h2 {
         font-family: 'Playfair Display', serif;
+        font-size: 21px;
         margin-bottom: 10px;
     }
 
@@ -667,26 +789,38 @@ foreach ($items as $item) {
         color: var(--muted);
         font-size: 13px;
         margin-bottom: 24px;
+        line-height: 1.7;
     }
 
     .empty-button {
-        display: inline-block;
-        padding: 14px 22px;
+        display: inline-flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        padding: 13px 21px;
         border-radius: 10px;
-        background: var(--dark);
+        background: var(--coffee);
         color: white;
         font-size: 12px;
-        font-weight: 800;
+        font-weight: 700;
+        transition: .2s ease;
     }
 
+    .empty-button:hover {
+        background: var(--coffee-light);
+        transform: translateY(-1px);
+    }
+
+    /* FOOTER */
     .footer {
         text-align: center;
-        padding: 25px;
+        padding: 25px 15px;
         color: var(--muted);
-        font-size: 11px;
+        font-size: 12px;
     }
 
-    @media(max-width:850px) {
+    /* TABLET */
+    @media(max-width: 850px) {
         .layout {
             grid-template-columns: 1fr;
         }
@@ -696,24 +830,48 @@ foreach ($items as $item) {
         }
     }
 
-    @media(max-width:520px) {
+    /* MOBILE */
+    @media(max-width: 520px) {
         .navbar {
-            padding: 0 5%;
-            height: 68px;
+            padding: 14px 4%;
+            min-height: auto;
+            flex-wrap: wrap;
         }
 
         .brand {
             font-size: 21px;
         }
 
+        .header-actions {
+            width: 100%;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .back-link {
+            font-size: 11px;
+        }
+
         .container {
             width: 92%;
-            margin: 30px auto;
+            margin: 27px auto;
+        }
+
+        .heading {
+            margin-bottom: 22px;
+        }
+
+        .panel-heading {
+            padding: 18px 15px;
+        }
+
+        .panel-heading h2 {
+            font-size: 14px;
         }
 
         .item {
-            grid-template-columns: 78px 1fr;
-            gap: 13px;
+            grid-template-columns: 78px minmax(0, 1fr);
+            gap: 12px;
             padding: 18px 14px;
         }
 
@@ -724,6 +882,52 @@ foreach ($items as $item) {
 
         .item-name {
             font-size: 16px;
+        }
+
+        .item-price {
+            font-size: 12px;
+        }
+
+        .actions {
+            align-items: flex-start;
+        }
+
+        .quantity-input {
+            width: 48px;
+        }
+
+        .update-button,
+        .delete-button {
+            padding: 9px 10px;
+            font-size: 10px;
+        }
+
+        .summary {
+            padding: 20px;
+        }
+
+        .empty {
+            padding: 45px 15px;
+        }
+    }
+
+    @media(max-width: 360px) {
+        .item {
+            grid-template-columns: 65px minmax(0, 1fr);
+        }
+
+        .item-image {
+            width: 65px;
+            height: 72px;
+        }
+
+        .actions {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+
+        .header-actions {
+            flex-wrap: wrap;
         }
     }
     </style>
@@ -738,10 +942,19 @@ foreach ($items as $item) {
             <span>COFFEE & BISTRO</span>
         </a>
 
-        <a href="menu.php" class="back-link">
-            <i class="fa-solid fa-arrow-left"></i>
-            Kembali ke Menu
-        </a>
+        <div class="header-actions">
+
+            <a href="pesanan-saya.php" class="back-link">
+                <i class="fa-solid fa-receipt"></i>
+                Pesanan Saya
+            </a>
+
+            <a href="menu.php" class="back-link">
+                <i class="fa-solid fa-arrow-left"></i>
+                Kembali ke Menu
+            </a>
+
+        </div>
 
     </header>
 
@@ -750,6 +963,7 @@ foreach ($items as $item) {
         <div class="heading">
             <div class="eyebrow">PESANAN ANDA</div>
             <h1>Keranjang Belanja</h1>
+
             <p class="subtitle">
                 Periksa kembali pilihan menu sebelum melanjutkan pesanan.
             </p>
@@ -764,9 +978,15 @@ foreach ($items as $item) {
         <?php if (empty($items)): ?>
 
         <section class="empty">
-            <i class="fa-solid fa-basket-shopping"></i>
+            <div class="empty-icon">
+                <i class="fa-solid fa-basket-shopping"></i>
+            </div>
+
             <h2>Keranjang Masih Kosong</h2>
-            <p>Yuk, pilih menu favoritmu dari KALA RASA.</p>
+
+            <p>
+                Yuk, pilih menu favoritmu dari KALA RASA.
+            </p>
 
             <a href="menu.php" class="empty-button">
                 <i class="fa-solid fa-utensils"></i>
@@ -783,29 +1003,31 @@ foreach ($items as $item) {
             <div class="panel">
 
                 <div class="panel-heading">
+
                     <h2>
-                        <i class="fa-solid fa-basket-shopping"></i>
+                        <i class="fa-solid fa-basket-shopping cart-heading-icon"></i>
                         Daftar Pesanan
                     </h2>
 
                     <span class="count">
                         <?= count($items); ?> jenis menu
                     </span>
+
                 </div>
 
                 <?php foreach ($items as $item): ?>
 
                 <?php
-                    $cartId = (int)$item['cart_id'];
-                    $menuId = (int)$item['menu_id'];
-                    $quantity = (int)$item['quantity'];
-                    $harga = (float)$item['harga'];
-                    $stok = max(0, (int)$item['stok']);
-                    $aktif = (int)$item['aktif'] === 1;
-                    $subtotal = $harga * $quantity;
+                        $cartId = (int) $item['cart_id'];
+                        $menuId = (int) $item['menu_id'];
+                        $quantity = (int) $item['quantity'];
+                        $harga = (float) $item['harga'];
+                        $stok = max(0, (int) $item['stok']);
+                        $aktif = (int) $item['aktif'] === 1;
+                        $subtotal = $harga * $quantity;
 
-                    $bermasalah = !$aktif || $stok <= 0 || $quantity > $stok;
-                    ?>
+                        $bermasalah = !$aktif || $stok <= 0 || $quantity > $stok;
+                        ?>
 
                 <article class="item">
 
@@ -828,21 +1050,29 @@ foreach ($items as $item) {
                         </div>
 
                         <?php if (!$aktif): ?>
+
                         <div class="stock danger">
                             Menu sudah tidak aktif.
                         </div>
+
                         <?php elseif ($stok <= 0): ?>
+
                         <div class="stock danger">
                             Stok menu habis.
                         </div>
+
                         <?php elseif ($quantity > $stok): ?>
+
                         <div class="stock warning">
                             Stok hanya tersisa <?= $stok; ?> porsi.
                         </div>
+
                         <?php else: ?>
+
                         <div class="stock">
                             Stok tersedia: <?= $stok; ?> porsi
                         </div>
+
                         <?php endif; ?>
 
                         <div class="actions">
@@ -856,8 +1086,8 @@ foreach ($items as $item) {
 
                                 <input type="hidden" name="cart_id" value="<?= $cartId; ?>">
 
-                                <input type="number" name="quantity" class="quantity-input" min="1" max="<?= $stok; ?>"
-                                    value="<?= $quantity; ?>" required>
+                                <input type="number" name="quantity" class="quantity-input" min="1"
+                                    max="<?= max(1, $stok); ?>" value="<?= $quantity; ?>" required>
 
                                 <button type="submit" class="update-button">
                                     Update
@@ -883,13 +1113,9 @@ foreach ($items as $item) {
 
                         </div>
 
-                        <!-- TERHUBUNG KE DETAIL MENU -->
-
                         <a href="detail-menu.php?id=<?= $menuId; ?>" class="detail-link">
-
                             <i class="fa-solid fa-eye"></i>
                             Lihat Detail Menu
-
                         </a>
 
                         <div class="item-price" style="margin-top:10px;">
@@ -904,7 +1130,7 @@ foreach ($items as $item) {
 
             </div>
 
-            <!-- RINGKASAN -->
+            <!-- RINGKASAN PESANAN -->
 
             <aside class="panel summary">
 
@@ -964,7 +1190,7 @@ foreach ($items as $item) {
     </main>
 
     <footer class="footer">
-        © <?= date('Y'); ?> KALA RASA Coffee & Bistro.
+        &copy; <?= date('Y'); ?> KALA RASA Coffee & Bistro.
         All Rights Reserved.
     </footer>
 

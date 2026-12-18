@@ -328,13 +328,14 @@ if (
 
         if ($cartData) {
 
+            // Menu sudah ada di keranjang.
+            // Cukup perbarui jumlahnya.
+
             $cartId = (int)$cartData['id'];
 
             $update = $conn->prepare("
                 UPDATE carts
-                SET
-                    quantity = ?,
-                    updated_at = CURRENT_TIMESTAMP
+                SET quantity = ?
                 WHERE id = ?
                   AND user_id = ?
             ");
@@ -350,6 +351,9 @@ if (
             $update->close();
 
         } else {
+
+            // Menu belum ada di keranjang.
+            // Masukkan sebagai data baru.
 
             $insert = $conn->prepare("
                 INSERT INTO carts
